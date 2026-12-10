@@ -28,7 +28,7 @@ go install github.com/pqindex/pqindex@latest
 
 `go install` puts it in `~/go/bin` (or `$GOBIN`); add that folder to your `PATH` if `pqindex` isn't found.
 
-pqindex never updates itself. When a newer release is out, a scan ends with one line saying so.
+pqindex never updates itself. When a newer release is out, a scan that compares with pqindex.dev ends with one line saying so.
 
 ## Use
 
