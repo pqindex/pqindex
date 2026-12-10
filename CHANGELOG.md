@@ -20,4 +20,5 @@ The first public release.
 - Prints its results the way a repo's summary page on pqindex.dev reads: are we affected, what did we verify, what
   should we do now, and when will it be complete. One table of what ships (status, halves, next step), with what is
   only in tests or development tooling listed under it. Colour on a terminal; `NO_COLOR` turns it off.
-- Binaries for macOS, Linux and Windows, with `SHA256SUMS`.
+- Binaries for macOS, Linux and Windows, with `SHA256SUMS` and build provenance, and a Homebrew cask
+  (`brew install pqindex/tap/pqindex`).

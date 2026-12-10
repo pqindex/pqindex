@@ -10,14 +10,25 @@ crypto sits in your supply chain is the first step.
 
 ## Install
 
-From a release (macOS, Linux, Windows): download the binary for your platform from
-[Releases](https://github.com/pqindex/pqindex/releases) and check it against `SHA256SUMS`.
+With Homebrew (macOS, Linux):
+
+```sh
+brew install pqindex/tap/pqindex
+```
+
+From a release (macOS, Linux, Windows): download the archive for your platform from
+[Releases](https://github.com/pqindex/pqindex/releases) and check it against `SHA256SUMS`. Each file also has
+build provenance: `gh attestation verify <file> --repo pqindex/pqindex`.
 
 With Go 1.26 or later:
 
 ```sh
 go install github.com/pqindex/pqindex@latest
 ```
+
+`go install` puts it in `~/go/bin` (or `$GOBIN`); add that folder to your `PATH` if `pqindex` isn't found.
+
+pqindex never updates itself. When a newer release is out, a scan ends with one line saying so.
 
 ## Use
 

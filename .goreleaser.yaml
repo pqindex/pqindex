@@ -1,0 +1,50 @@
+# Releases: pushing a v* tag runs .github/workflows/release.yml, which runs this. It builds the five targets,
+# publishes the GitHub release with SHA256SUMS, and writes the Homebrew cask to github.com/pqindex/homebrew-tap
+# (brew install pqindex/tap/pqindex). Check locally without publishing: goreleaser release --snapshot --clean
+version: 2
+project_name: pqindex
+
+builds:
+  - env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE, README.md, CHANGELOG.md]
+
+checksum:
+  name_template: SHA256SUMS
+
+changelog:
+  disable: true # release notes come from CHANGELOG.md (release.yml)
+
+homebrew_casks:
+  - name: pqindex
+    repository:
+      owner: pqindex
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: Casks
+    homepage: https://pqindex.dev
+    description: Find the quantum-vulnerable crypto in a repository and its dependencies
+    license: MIT
+    binaries: [pqindex]
+    commit_author:
+      name: pqindex
+      email: hello@pqindex.dev
+    commit_msg_template: "pqindex {{ .Tag }}"
+    # The binaries are not notarised by Apple, so macOS would refuse to open a downloaded one.
+    hooks:
+      post:
+        install_steps: |
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pqindex"]
