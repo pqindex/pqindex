@@ -28,7 +28,7 @@ Scan flags:
   --offline            no network at all: no registry lookups, no compare
   --private PATTERN    treat matching package names as private (repeatable), e.g. '@acme/*'
   --no-source          do not scan package source code
-  --resolve            also look up direct dependencies the catalogue doesn't list (see below)
+  --resolve            also look up direct dependencies the built-in rules don't list (see below)
   --no-resolve         don't fill in dependency trees from the registries
   --verbose            print every warning
   --as ECO:NAME[@VER]  treat the scanned folder as this published package (e.g. npm:jsonwebtoken@9.0.2)
