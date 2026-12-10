@@ -48,6 +48,11 @@ type compareResult struct {
 		BelowSince bool   `json:"below_since"`
 		URL        string `json:"url"`
 	} `json:"attention"`
+	// Packages whose key exchange follows the runtime: settled here, from the runtime this repo declares.
+	Runtime []struct {
+		Ecosystem string `json:"ecosystem"`
+		Name      string `json:"name"`
+	} `json:"runtime"`
 	Queued     int    `json:"queued"`
 	RepoQueued bool   `json:"repo_queued"`
 	Latest     string `json:"latest"`
@@ -93,11 +98,16 @@ func compare(u *UploadFile, repoURL string) (*compareResult, error) {
 	return &r, nil
 }
 
-func printCompare(w io.Writer, r *compareResult) {
+// runtimeVerdict says, for an ecosystem, what the repo's runtime does for TLS key exchange: the status
+// ("vulnerable" for classical, "pq-ready" or "partial" for hybrid, "unknown") and why.
+type runtimeVerdict func(ecosystem string) (status, reason string)
+
+func printCompare(w io.Writer, r *compareResult, verdict runtimeVerdict) {
 	st := r.ByStatus
 	fmt.Fprintf(w, "\nCompared with pqindex.dev: %d public packages, %d in the index\n", r.Total, r.Known)
-	fmt.Fprintf(w, "  %d RSA/ECC · %d PQ available · %d partial · %d PQ-ready · %d none found · %d no public-key crypto\n",
-		st["vulnerable"], st["pq-optional"], st["partial"], st["pq-ready"], st["none-found"], st["clean"])
+	fmt.Fprintf(w, "  %d RSA/ECC · %d PQ available · %d partial · %d PQ-ready · %d follow the runtime · %d none found · %d no public-key crypto\n",
+		st["vulnerable"], st["pq-optional"], st["partial"], st["pq-ready"], st["follows-runtime"], st["none-found"], st["clean"])
+	printRuntime(w, r, verdict)
 	if len(r.Attention) > 0 {
 		fmt.Fprintln(w)
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -132,6 +142,32 @@ func printCompare(w io.Writer, r *compareResult) {
 	}
 	if r.RepoQueued {
 		fmt.Fprintln(w, "  The repo is queued to be scanned for the index.")
+	}
+}
+
+// printRuntime settles the packages that follow the runtime: per ecosystem, the runtime this repo declares decides.
+func printRuntime(w io.Writer, r *compareResult, verdict runtimeVerdict) {
+	if len(r.Runtime) == 0 || verdict == nil {
+		return
+	}
+	count, order := map[string]int{}, []string{}
+	for _, p := range r.Runtime {
+		if count[p.Ecosystem] == 0 {
+			order = append(order, p.Ecosystem)
+		}
+		count[p.Ecosystem]++
+	}
+	fmt.Fprintf(w, "\n%d packages have no public-key crypto of their own but connect over TLS, so their key exchange is your runtime's:\n", len(r.Runtime))
+	for _, eco := range order {
+		status, reason := verdict(eco)
+		mark := "?"
+		switch status {
+		case "vulnerable":
+			mark = "✗ classical:"
+		case "pq-ready", "partial":
+			mark = "✓ hybrid:"
+		}
+		fmt.Fprintf(w, "  %s (%d)  %s %s\n", eco, count[eco], mark, reason)
 	}
 }
 

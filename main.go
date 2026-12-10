@@ -178,13 +178,13 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		w = stderr
 	}
 	printSummary(w, report, reportPath, uploadPath)
-	offerCompare(w, stderr, root, report.Upload(), *offline || *noCompare, *doCompare)
+	offerCompare(w, stderr, root, report.Upload(), *offline || *noCompare, *doCompare, s.verdictFor(report))
 	return 0
 }
 
 // offerCompare compares the public package list with pqindex.dev when the person says yes (or --compare).
 // Without a terminal to ask on, and without --compare, nothing is sent.
-func offerCompare(w, stderr io.Writer, root string, u *UploadFile, never, yes bool) {
+func offerCompare(w, stderr io.Writer, root string, u *UploadFile, never, yes bool, verdict runtimeVerdict) {
 	if never || len(u.Packages) == 0 {
 		return
 	}
@@ -209,6 +209,6 @@ func offerCompare(w, stderr io.Writer, root string, u *UploadFile, never, yes bo
 		fmt.Fprintln(stderr, "pqindex: could not compare with pqindex.dev:", err)
 		return
 	}
-	printCompare(w, r)
+	printCompare(w, r, verdict)
 	updateNotice(stderr)
 }

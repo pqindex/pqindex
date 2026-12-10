@@ -7,7 +7,7 @@ import (
 )
 
 // Worst first: vulnerable > pq-optional (option exists, nothing on) > partial (one half on) > pq-ready > clean > unknown.
-var statusRank = map[string]int{"unknown": 0, "none-found": 1, "clean": 1, "pq-ready": 2, "partial": 3, "pq-optional": 4, "vulnerable": 5}
+var statusRank = map[string]int{"unknown": 0, "none-found": 1, "follows-runtime": 1, "clean": 1, "pq-ready": 2, "partial": 3, "pq-optional": 4, "vulnerable": 5}
 
 func worse(a, b string) string {
 	if statusRank[b] > statusRank[a] {

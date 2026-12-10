@@ -287,45 +287,72 @@ func (s *Scanner) runtimeRows(pkgs []ReportPackage) []ReportPackage {
 	}
 	var out []ReportPackage
 	for _, plat := range []string{"node", "java-jdk", "openssl"} {
-		sc := need[plat]
-		if sc == nil {
-			continue
+		if sc := need[plat]; sc != nil {
+			out = append(out, s.runtimeRow(plat, sc.via, sc.evidence))
 		}
-		h, found := s.pickRuntime(plat)
-		rp := ReportPackage{Ecosystem: "system", Name: plat, Version: h.version, Direct: true, Visibility: "public", Manifest: h.source,
-			Source: "runtime", Algorithms: []string{}, Via: sc.via, Evidence: sc.evidence, Status: "unknown"}
-		if rp.Via == nil {
-			rp.Via = []string{}
-		}
-		if rp.Evidence == nil {
-			rp.Evidence = []Evidence{}
-		}
-		e := s.Catalog.Lookup("system", plat)
-		switch {
-		case !found || (h.version == "" && h.image == ""):
-			rp.reason = "TLS through " + runtimeLabel[plat] + ", runtime version not declared (add " + map[string]string{"node": "engines, .nvmrc or a Dockerfile", "java-jdk": "a Dockerfile or the compiler release", "openssl": "a Dockerfile with a named base image"}[plat] + ")"
-		case h.version == "":
-			rp.reason = "TLS through " + runtimeLabel[plat] + "; base image " + h.image + " does not name a version pqindex can read"
-		case e == nil:
-			rp.reason = runtimeLabel[plat] + " " + h.version + ": not in this catalogue"
-		default:
-			st, why := catalogStatus(e, h.version)
-			rp.Status, rp.Algorithms = st, e.Algorithms
-			name := runtimeLabel[plat] + " " + h.version
-			if h.image != "" && plat == "openssl" {
-				name = "OpenSSL " + h.version + " in " + h.image
-			}
-			if st == "vulnerable" {
-				rp.reason = name + " (from " + h.source + "): classical TLS key exchange"
-				if why != "" && e.PQSince != nil {
-					rp.reason += "; hybrid by default from " + strings.ReplaceAll(*e.PQSince, " || ", " / ")
-				}
-			} else {
-				rp.reason = name + " (from " + h.source + "): hybrid TLS key exchange by default; certificates stay classical"
-			}
-		}
-		s.applyPins(&rp)
-		out = append(out, rp)
 	}
 	return out
+}
+
+// runtimeRow judges one TLS platform from the runtime version the repo declares: the row runtimeRows adds, and the
+// verdict a compare uses for packages that follow the runtime (compare.go).
+func (s *Scanner) runtimeRow(plat string, via []string, evidence []Evidence) ReportPackage {
+	h, found := s.pickRuntime(plat)
+	rp := ReportPackage{Ecosystem: "system", Name: plat, Version: h.version, Direct: true, Visibility: "public", Manifest: h.source,
+		Source: "runtime", Algorithms: []string{}, Via: via, Evidence: evidence, Status: "unknown"}
+	if rp.Via == nil {
+		rp.Via = []string{}
+	}
+	if rp.Evidence == nil {
+		rp.Evidence = []Evidence{}
+	}
+	e := s.Catalog.Lookup("system", plat)
+	switch {
+	case !found || (h.version == "" && h.image == ""):
+		rp.reason = "TLS through " + runtimeLabel[plat] + ", runtime version not declared (add " + map[string]string{"node": "engines, .nvmrc or a Dockerfile", "java-jdk": "a Dockerfile or the compiler release", "openssl": "a Dockerfile with a named base image"}[plat] + ")"
+	case h.version == "":
+		rp.reason = "TLS through " + runtimeLabel[plat] + "; base image " + h.image + " does not name a version pqindex can read"
+	case e == nil:
+		rp.reason = runtimeLabel[plat] + " " + h.version + ": not in this catalogue"
+	default:
+		st, why := catalogStatus(e, h.version)
+		rp.Status, rp.Algorithms = st, e.Algorithms
+		name := runtimeLabel[plat] + " " + h.version
+		if h.image != "" && plat == "openssl" {
+			name = "OpenSSL " + h.version + " in " + h.image
+		}
+		if st == "vulnerable" {
+			rp.reason = name + " (from " + h.source + "): classical TLS key exchange"
+			if why != "" && e.PQSince != nil {
+				rp.reason += "; hybrid by default from " + strings.ReplaceAll(*e.PQSince, " || ", " / ")
+			}
+		} else {
+			rp.reason = name + " (from " + h.source + "): hybrid TLS key exchange by default; certificates stay classical"
+		}
+	}
+	s.applyPins(&rp)
+	return rp
+}
+
+// verdictFor answers, per ecosystem, what this repo's runtime does for TLS key exchange: Go from the go-stdlib row,
+// the others from the runtime row the scan built, or judged now from the declared version.
+func (s *Scanner) verdictFor(report *Report) runtimeVerdict {
+	return func(eco string) (string, string) {
+		plat, name := tlsPlatformByEco[eco], ""
+		if eco == "go" {
+			name = "go-stdlib"
+		} else if plat == "" {
+			return "unknown", "no runtime check for " + eco
+		}
+		for _, p := range report.Packages {
+			if (eco == "go" && p.Ecosystem == "go" && p.Name == name) || (p.Ecosystem == "system" && p.Name == plat) {
+				return p.Status, p.reason
+			}
+		}
+		if eco == "go" {
+			return "unknown", "no Go module in this repo"
+		}
+		rp := s.runtimeRow(plat, nil, nil)
+		return rp.Status, rp.reason
+	}
 }

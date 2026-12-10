@@ -209,7 +209,7 @@ func buildReport(s *Scanner, pkgs []ReportPackage) *Report {
 			r.Summary.Partial++
 		case "pq-ready":
 			r.Summary.PQReady++
-		case "clean", "none-found":
+		case "clean", "none-found", "follows-runtime":
 			r.Summary.Clean++
 		default:
 			r.Summary.Unknown++
@@ -249,7 +249,7 @@ func writeJSON(file string, v any) error {
 func itoa(n int) string { return strconv.Itoa(n) }
 
 var statusLabel = map[string]string{
-	"vulnerable": "RSA/ECC", "pq-optional": "PQ-AVAIL", "partial": "PARTIAL", "pq-ready": "PQ-READY", "clean": "no PKC", "none-found": "none found", "unknown": "unknown",
+	"vulnerable": "RSA/ECC", "pq-optional": "PQ-AVAIL", "partial": "PARTIAL", "pq-ready": "PQ-READY", "clean": "no PKC", "none-found": "none found", "follows-runtime": "follows runtime", "unknown": "unknown",
 }
 
 // printSummary writes the compact terminal summary.
@@ -280,7 +280,7 @@ func printSummary(w io.Writer, r *Report, reportPath, uploadPath string) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	rows := 0
 	for _, p := range r.Packages {
-		if p.Status == "clean" || p.Status == "none-found" || p.Status == "unknown" {
+		if p.Status == "clean" || p.Status == "none-found" || p.Status == "follows-runtime" || p.Status == "unknown" {
 			continue
 		}
 		if rows == 0 {
