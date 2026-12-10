@@ -1,0 +1,5 @@
+# Payment reconciliation worker
+pyjwt==2.8.0
+paramiko==3.4.0
+requests==2.32.3
+acme-tokens @ git+https://git.acme.internal/acme-tokens.git@v1.2.0

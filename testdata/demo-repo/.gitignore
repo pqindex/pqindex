@@ -1,0 +1,3 @@
+# Fixture: the dependency trees are part of the test data.
+!node_modules/
+!vendor/

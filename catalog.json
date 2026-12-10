@@ -1,0 +1,227 @@
+{
+  "version": "2026-12-08",
+  "note": "Built-in fallback: the scanner fetches the full catalogue from pqindex.dev each run and uses this copy only when it can't.",
+  "statuses": {
+    "vulnerable": "RSA/ECC: uses classical public-key crypto (RSA, elliptic curves, Diffie-Hellman) with no post-quantum option yet.",
+    "pq-optional": "PQ available: a post-quantum option exists for at least one use, but nothing is post-quantum by default.",
+    "partial": "Partial: one half (key exchange or signatures) is post-quantum by default, the other is not. Not post-quantum safe yet.",
+    "pq-ready": "PQ-ready: every public-key use is post-quantum by default."
+  },
+  "packages": [
+    {
+      "ecosystem": "go",
+      "name": "go-stdlib",
+      "summary": "Go standard library crypto/tls",
+      "status": "partial",
+      "algorithms": [
+        "RSA",
+        "ECDSA"
+      ],
+      "usage": [
+        "TLS key exchange",
+        "certificates"
+      ],
+      "pq_since": "1.24",
+      "pq_path": "Go 1.24 added crypto/mlkem and enabled X25519MLKEM768 in crypto/tls by default. Builds on older toolchains negotiate classical key exchange only.",
+      "confidence": "verified",
+      "homepage": "https://go.dev/doc/go1.24",
+      "history": [
+        {
+          "date": "2025-02-11",
+          "status": "pq-default",
+          "note": "Go 1.24: X25519MLKEM768 on by default in crypto/tls"
+        }
+      ],
+      "halves": {
+        "kex": "on",
+        "sig": "classical"
+      }
+    },
+    {
+      "ecosystem": "maven",
+      "name": "org.bouncycastle:bcprov-jdk18on",
+      "summary": "Bouncy Castle provider for Java",
+      "status": "pq-optional",
+      "algorithms": [
+        "RSA",
+        "ECDSA",
+        "ECDH",
+        "DH",
+        "DSA",
+        "EdDSA"
+      ],
+      "usage": [
+        "all of JCA",
+        "certificates",
+        "TLS (bctls)"
+      ],
+      "pq_since": "1.79",
+      "pq_path": "ML-KEM, ML-DSA and SLH-DSA available; callers must select them.",
+      "confidence": "verified",
+      "homepage": "https://www.bouncycastle.org/",
+      "history": [
+        {
+          "date": "2024-10-01",
+          "status": "pq-optional",
+          "note": "1.79: final FIPS 203/204/205 algorithms"
+        }
+      ],
+      "halves": {
+        "kex": "available",
+        "sig": "available"
+      }
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "rustls",
+      "summary": "Modern TLS library in Rust",
+      "status": "partial",
+      "algorithms": [
+        "RSA",
+        "ECDSA",
+        "EdDSA"
+      ],
+      "usage": [
+        "TLS"
+      ],
+      "pq_since": "0.23.27",
+      "pq_path": "X25519MLKEM768 is preferred by default with the aws-lc-rs provider; the ring provider stays classical.",
+      "confidence": "unverified",
+      "homepage": "https://github.com/rustls/rustls",
+      "history": [],
+      "halves": {
+        "kex": "on",
+        "sig": "classical"
+      },
+      "targets": [
+        {
+          "version": "0.23.22",
+          "meaning": "pqc_capability",
+          "provider": "aws-lc-rs",
+          "source": "https://github.com/rustls/rustls/releases"
+        },
+        {
+          "version": "0.23.27",
+          "meaning": "runtime_default",
+          "provider": "aws-lc-rs",
+          "source": "https://github.com/rustls/rustls/releases"
+        },
+        {
+          "version": "0.23.46",
+          "meaning": "cve_fix",
+          "source": "https://github.com/rustls/rustls/releases"
+        },
+        {
+          "version": "0.23.48",
+          "meaning": "runtime_default",
+          "provider": "aws-lc-rs",
+          "source": "https://github.com/rustls/rustls/releases"
+        }
+      ]
+    },
+    {
+      "ecosystem": "system",
+      "name": "openssl",
+      "summary": "OpenSSL, the default TLS library on most Linux",
+      "status": "partial",
+      "algorithms": [
+        "RSA",
+        "ECDSA"
+      ],
+      "usage": [
+        "TLS",
+        "certificates"
+      ],
+      "pq_since": "3.5.0",
+      "pq_path": "3.5 added ML-KEM, ML-DSA and SLH-DSA and offers X25519MLKEM768 by default. 3.0–3.4 builds (most current distro images) are classical only.",
+      "confidence": "verified",
+      "homepage": "https://www.openssl.org/",
+      "history": [
+        {
+          "date": "2025-04-08",
+          "status": "pq-default",
+          "note": "OpenSSL 3.5.0 released with ML-KEM in the default key shares"
+        }
+      ],
+      "halves": {
+        "kex": "on",
+        "sig": "available"
+      }
+    },
+    {
+      "ecosystem": "system",
+      "name": "java-jdk",
+      "summary": "Java SE platform crypto (JCA/JSSE)",
+      "status": "partial",
+      "algorithms": [
+        "RSA",
+        "ECDSA",
+        "ECDH",
+        "DH",
+        "EdDSA"
+      ],
+      "usage": [
+        "TLS",
+        "signatures"
+      ],
+      "pq_since": "27",
+      "pq_path": "JDK 27 offers X25519MLKEM768 first in TLS 1.3 by default (JEP 527); JDK 24–26 have the ML-KEM and ML-DSA APIs (JEP 496/497) but TLS stays classical unless configured. Certificates stay classical.",
+      "confidence": "verified",
+      "homepage": "https://openjdk.org/jeps/527",
+      "history": [
+        {
+          "date": "2025-03-18",
+          "status": "pq-optional",
+          "note": "JDK 24: ML-KEM and ML-DSA in the JCA"
+        },
+        {
+          "date": "2026-09-15",
+          "status": "partial",
+          "note": "JDK 27 (September 2026): hybrid X25519MLKEM768 first in the default TLS 1.3 named groups (JEP 527)"
+        }
+      ],
+      "halves": {
+        "kex": "on",
+        "sig": "available"
+      }
+    },
+    {
+      "ecosystem": "system",
+      "name": "node",
+      "summary": "Node.js runtime: its https/tls modules use the OpenSSL bundled in the Node build",
+      "status": "partial",
+      "algorithms": [
+        "RSA",
+        "ECDSA",
+        "ECDH"
+      ],
+      "usage": [
+        "TLS"
+      ],
+      "pq_since": "22.20.0 || 24.5.0",
+      "pq_path": "Node bundles OpenSSL 3.5 from 22.20.0 and 24.5.0 (all of 25+), so TLS offers X25519MLKEM768 by default. Node 20, 23 and earlier 22/24 releases bundle OpenSSL 3.0: classical key exchange. Certificates stay classical.",
+      "confidence": "verified",
+      "homepage": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V24.md",
+      "history": [
+        {
+          "date": "2025-07-31",
+          "status": "partial",
+          "note": "Node 24.5.0 bundles OpenSSL 3.5"
+        },
+        {
+          "date": "2025-09-24",
+          "status": "partial",
+          "note": "Node 22.20.0 bundles OpenSSL 3.5"
+        }
+      ],
+      "halves": {
+        "kex": "on",
+        "sig": "classical"
+      }
+    }
+  ],
+  "halves": {
+    "kex": "Key exchange and encryption: protects data in transit and at rest. At risk today, because recorded traffic can be decrypted later.",
+    "sig": "Signatures and identity: certificates, tokens, code signing. Forgery becomes possible once a large quantum computer exists."
+  }
+}
