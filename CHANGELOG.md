@@ -2,7 +2,7 @@
 
 All notable changes to the pqindex scanner. Versions follow [Semantic Versioning](https://semver.org).
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-10
 
 The first public release.
 
