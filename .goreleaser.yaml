@@ -25,9 +25,6 @@ archives:
 checksum:
   name_template: SHA256SUMS
 
-changelog:
-  disable: true # release notes come from CHANGELOG.md (release.yml)
-
 homebrew_casks:
   - name: pqindex
     repository:
