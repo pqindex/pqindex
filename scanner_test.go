@@ -8,7 +8,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -846,56 +845,6 @@ func TestRuntimeDetection(t *testing.T) {
 	// Development containers don't count.
 	if p := runtimeRow(t, map[string]string{"package.json": `{"name":"svc"}`, "a.js": tlsJS, ".devcontainer/Dockerfile": "FROM node:24\n", ".nvmrc": "20.10.0"}, "node"); p == nil || p.Version != "20.10.0" {
 		t.Fatalf(".devcontainer images are not production: %+v", p)
-	}
-}
-
-func TestCatalogFetchCacheAndFallbacks(t *testing.T) {
-	t.Setenv("PQINDEX_CACHE_DIR", t.TempDir())
-	t.Setenv("PQINDEX_CATALOG_URL", "")
-	body := `{"version":"t1","packages":[{"ecosystem":"npm","name":"node-forge","status":"vulnerable"},{"ecosystem":"npm","name":"left-pad","status":"clean"}]}`
-	var hits, notModified int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		w.Header().Set("ETag", `"v1"`)
-		if r.Header.Get("If-None-Match") == `"v1"` {
-			notModified++
-			w.WriteHeader(304)
-			return
-		}
-		io.WriteString(w, body)
-	}))
-	warn := func(string) {}
-	o := catalogOpts{URL: srv.URL}
-
-	c, err := loadCatalog(o, warn)
-	if err != nil || len(c.Packages) < 2 || !strings.HasPrefix(c.Source, "fetched from") {
-		t.Fatalf("first run should fetch: %v %q %d", err, c.Source, len(c.Packages))
-	}
-	c, _ = loadCatalog(o, warn)
-	if notModified != 1 || !strings.HasPrefix(c.Source, "up to date") || c.Lookup("npm", "node-forge") == nil {
-		t.Fatalf("second run should revalidate with a 304 and use the saved copy: %d %q", notModified, c.Source)
-	}
-	c, _ = loadCatalog(catalogOpts{URL: srv.URL, Offline: true}, warn)
-	if hits != 2 || !strings.HasPrefix(c.Source, "saved copy") {
-		t.Fatalf("--offline must not touch the network and should use the saved copy: hits=%d %q", hits, c.Source)
-	}
-	srv.Close()
-	var warned []string
-	c, _ = loadCatalog(o, func(m string) { warned = append(warned, m) })
-	if !strings.Contains(c.Source, "could not reach") || c.Lookup("npm", "node-forge") == nil || len(warned) != 1 {
-		t.Fatalf("an unreachable site should fall back to the saved copy with a warning: %q %v", c.Source, warned)
-	}
-	t.Setenv("PQINDEX_CACHE_DIR", t.TempDir()) // nothing saved
-	c, _ = loadCatalog(o, warn)
-	if !c.BuiltIn || c.Source != "built-in" {
-		t.Fatalf("no network and no saved copy should use the built-in catalogue: %q", c.Source)
-	}
-	home := t.TempDir() // not this machine's installer config, which names a real site
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home)
-	t.Setenv("AppData", home)
-	if c, _ := loadCatalog(catalogOpts{}, warn); !c.BuiltIn {
-		t.Fatalf("no URL anywhere should use the built-in catalogue")
 	}
 }
 

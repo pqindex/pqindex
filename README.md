@@ -1,9 +1,9 @@
 # pqindex
 
 `pqindex` scans a repository for dependencies that rely on quantum-vulnerable public-key crypto: RSA, elliptic
-curves and Diffie-Hellman. It reads your manifests and lockfiles, looks each package up in the
-[pqindex.dev](https://pqindex.dev) catalogue, and tells you which ones are post-quantum ready, which can be with a
-setting or an upgrade, and which can't yet.
+curves and Diffie-Hellman. It reads your manifests and lockfiles and your own code, checks runtimes and their TLS
+settings locally, and, if you choose, compares the public package list with [pqindex.dev](https://pqindex.dev) to
+tell you which packages are post-quantum ready, which can be with a setting or an upgrade, and which can't yet.
 
 It's a planning tool, not an alarm. Most of what it finds is ordinary migration work: knowing where classical
 crypto sits in your supply chain is the first step.
@@ -24,6 +24,7 @@ go install github.com/pqindex/pqindex@latest
 ```sh
 pqindex scan                 # the repository in this folder
 pqindex scan path/to/repo
+pqindex scan --compare       # compare without being asked
 pqindex scan --offline       # no network at all
 pqindex help                 # every flag
 ```
@@ -31,7 +32,10 @@ pqindex help                 # every flag
 It writes two files:
 
 - `pq-report.json`: everything it found. It stays on your machine.
-- `pq-public.json`: public packages only, with no file paths, so it's safe to share.
+- `pq-public.json`: public packages only, with no file paths. This is what a compare sends.
+
+After the scan it asks: **Compare the public package list with pqindex.dev?** Answer yes, or pass `--compare`, to see
+each package's status. Without a terminal to ask on, it compares only with `--compare`.
 
 ## What the statuses mean
 
@@ -52,24 +56,26 @@ finding cites the file and line.
 
 ## What leaves your machine
 
-- **The catalogue.** It's fetched from pqindex.dev on each run and saved; an unchanged catalogue isn't downloaded
-  again. `--offline` uses the saved copy, else the one built into the binary.
+- **A compare, only when you choose one.** It sends what `pq-public.json` holds: public package names and versions,
+  and counts of what the scan read. No code, no file paths, no private packages, no repo name. If the repo is public
+  (anyone can read it without signing in), its URL goes too, so the index can scan it; a private repo's never does.
+  pqindex.dev keeps compared lists to find packages and repos it doesn't cover yet, and doesn't keep your IP address.
 - **Package names, only to fill in missing dependency trees.** When a manifest has no lockfile, the scanner asks
-  the public registries (npm, PyPI, Maven Central, nuget.org, crates.io, Packagist, pub.dev) what those packages
-  depend on. Only packages the public catalogue already lists are sent. A dependency it doesn't know, which may be
-  your company's own, is never sent unless you add `--resolve`. Packages marked private (`--private '@acme/*'`, or
-  from a private registry) are never sent. `--no-resolve` turns this off.
-- **Nothing about your code.** Source files, paths and results stay local.
+  the public registries (npm, PyPI, Maven Central, nuget.org, crates.io, Packagist, pub.dev) what the runtimes and
+  packages it knows depend on. Any other dependency, which may be your company's own, is never sent unless you add
+  `--resolve`. Packages marked private (`--private '@acme/*'`, or from a private registry) are never sent.
+  `--no-resolve` turns this off.
+- **Nothing about your code**, ever. `--offline` sends nothing at all.
 
-The scanner never updates itself. When a newer release is out, the scan ends with a one-line notice.
+The scanner never updates itself. When a compare answer names a newer release, it ends with a one-line notice.
 `PQINDEX_NO_UPDATE=1` silences it.
 
 ## Settings
 
 | Variable | Effect |
 |---|---|
-| `PQINDEX_CATALOG_URL` | Fetch the catalogue from another address (as `--catalog-url` does). |
-| `PQINDEX_CACHE_DIR` | Where the saved catalogue lives (default: your platform's cache folder). |
+| `PQINDEX_COMPARE_URL` | Compare with another address (a local copy of the index, for example). |
+| `PQINDEX_CACHE_DIR` | Where registry lookups are cached (default: your platform's cache folder). |
 | `PQINDEX_NO_UPDATE` | Set to `1` to silence the new-release notice. |
 
 ## Build
@@ -81,4 +87,4 @@ go test ./...
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The catalogue at pqindex.dev is published separately.
+MIT. See [LICENSE](LICENSE). The index at pqindex.dev is a separate service.

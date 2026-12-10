@@ -4,14 +4,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	neturl "net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 )
 
 //go:embed catalog.json
@@ -94,50 +90,29 @@ func (c *Catalog) Lookup(eco, name string) *CatalogEntry {
 	return nil
 }
 
-// defaultCatalogURL is the last resort after --catalog-url, PQINDEX_CATALOG_URL and the installer's config file.
-// A build can point it elsewhere (-X main.defaultCatalogURL=...); empty means built-in only.
-var defaultCatalogURL = "https://pqindex.dev/catalog.json"
+// The scanner carries only the rules it needs locally: runtimes (Go, Node.js, the JDK, OpenSSL) and their TLS
+// defaults, built in. It never downloads the package catalogue; a package's status comes from comparing the public
+// package list with pqindex.dev (compare.go), when the person chooses to.
 
-// catalogOpts says where the catalogue may come from. The order: --catalog FILE, then the network (with a cached
-// copy for when it can't be reached), then the copy built into the binary.
-type catalogOpts struct {
-	File    string
-	URL     string // --catalog-url; else PQINDEX_CATALOG_URL; else the installer's config; else defaultCatalogURL
-	Offline bool
+// loadCatalog returns the built-in rules, or a catalogue file (for tests), and records which in c.Source.
+func loadCatalog(file string) (*Catalog, error) {
+	b, source := embeddedCatalog, "built-in runtime rules"
+	if file != "" {
+		var err error
+		if b, err = os.ReadFile(file); err != nil {
+			return nil, err
+		}
+		source = "file " + file
+	}
+	c, err := parseCatalog(b)
+	if err == nil {
+		c.Source, c.BuiltIn = source, file == ""
+	}
+	return c, err
 }
 
-func (o catalogOpts) url() string {
-	if o.URL != "" {
-		return o.URL
-	}
-	if u := strings.TrimSpace(os.Getenv("PQINDEX_CATALOG_URL")); u != "" {
-		return u
-	}
-	if u := configCatalogURL(); u != "" {
-		return u
-	}
-	return defaultCatalogURL
-}
-
-// configCatalogURL reads {"catalog_url": ...} from <user config dir>/pqindex/config.json, which install.sh and
-// install.ps1 write with the address they were downloaded from, so the scanner asks the same site.
-func configCatalogURL() string {
-	d, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	b, err := os.ReadFile(filepath.Join(d, "pqindex", "config.json"))
-	if err != nil {
-		return ""
-	}
-	var c struct {
-		CatalogURL string `json:"catalog_url"`
-	}
-	json.Unmarshal(b, &c)
-	return strings.TrimSpace(c.CatalogURL)
-}
-
-// cacheDir holds the last fetched catalogue. PQINDEX_CACHE_DIR overrides the platform's cache folder.
+// cacheDir holds the registry lookups the resolver saves between runs. PQINDEX_CACHE_DIR overrides the platform's
+// cache folder.
 func cacheDir() string {
 	if d := os.Getenv("PQINDEX_CACHE_DIR"); d != "" {
 		return d
@@ -146,146 +121,4 @@ func cacheDir() string {
 		return filepath.Join(d, "pqindex")
 	}
 	return ""
-}
-
-type cacheMeta struct {
-	URL       string    `json:"url"`
-	ETag      string    `json:"etag"`
-	FetchedAt time.Time `json:"fetched_at"`
-}
-
-func readCache(dir string) (*Catalog, *cacheMeta) {
-	if dir == "" {
-		return nil, nil
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "catalog.json"))
-	if err != nil {
-		return nil, nil
-	}
-	var m cacheMeta
-	if mb, err := os.ReadFile(filepath.Join(dir, "catalog.meta.json")); err == nil {
-		json.Unmarshal(mb, &m)
-	}
-	c, err := parseCatalog(b)
-	if err != nil || len(c.Packages) == 0 {
-		return nil, nil
-	}
-	return c, &m
-}
-
-func writeCache(dir string, body []byte, m cacheMeta) {
-	if dir == "" || os.MkdirAll(dir, 0o755) != nil {
-		return
-	}
-	for name, data := range map[string][]byte{"catalog.json": body, "catalog.meta.json": mustJSON(m)} {
-		tmp := filepath.Join(dir, name+".tmp")
-		if os.WriteFile(tmp, data, 0o644) == nil {
-			os.Rename(tmp, filepath.Join(dir, name))
-		}
-	}
-}
-
-func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
-
-// loadCatalog returns the catalogue and records where it came from in c.Source, for the summary line.
-func loadCatalog(o catalogOpts, warn func(string)) (*Catalog, error) {
-	if o.File != "" {
-		b, err := os.ReadFile(o.File)
-		if err != nil {
-			return nil, err
-		}
-		c, err := parseCatalog(b)
-		if err == nil {
-			c.Source = "file " + o.File
-		}
-		return c, err
-	}
-	dir := cacheDir()
-	cached, meta := readCache(dir)
-	builtIn := func() (*Catalog, error) {
-		c, err := parseCatalog(embeddedCatalog)
-		if err == nil {
-			c.Source, c.BuiltIn = "built-in", true
-		}
-		return c, err
-	}
-	fromCache := func(why string) *Catalog {
-		cached.Source = fmt.Sprintf("saved copy from %s%s", meta.FetchedAt.Local().Format("2 Jan 2006"), why)
-		return cached
-	}
-	url := o.url()
-	if o.Offline || url == "" {
-		if cached != nil {
-			return fromCache(""), nil
-		}
-		return builtIn()
-	}
-	etag := ""
-	if cached != nil && meta.URL == url {
-		etag = meta.ETag
-	}
-	body, newTag, err := fetchCatalog(url, etag)
-	if err == nil && body == nil { // 304: the saved copy is current
-		meta.FetchedAt = time.Now().UTC()
-		writeCache(dir, mustReadCache(dir), *meta)
-		cached.Source = "up to date with " + siteOf(url)
-		return cached, nil
-	}
-	if err == nil {
-		c, perr := parseCatalog(body)
-		if perr == nil && len(c.Packages) > 0 {
-			writeCache(dir, body, cacheMeta{URL: url, ETag: newTag, FetchedAt: time.Now().UTC()})
-			c.Source = "fetched from " + siteOf(url)
-			return c, nil
-		}
-		if perr == nil {
-			perr = fmt.Errorf("no packages in it")
-		}
-		err = perr
-	}
-	if cached != nil {
-		warn(fmt.Sprintf("could not fetch the catalogue from %s (%v); using the saved copy", siteOf(url), err))
-		return fromCache(", could not reach " + siteOf(url)), nil
-	}
-	warn(fmt.Sprintf("could not fetch the catalogue from %s (%v); using the smaller built-in copy", siteOf(url), err))
-	return builtIn()
-}
-
-func mustReadCache(dir string) []byte {
-	b, _ := os.ReadFile(filepath.Join(dir, "catalog.json"))
-	return b
-}
-
-func siteOf(u string) string {
-	if p, err := neturl.Parse(u); err == nil && p.Host != "" {
-		return p.Host
-	}
-	return u
-}
-
-// fetchCatalog does a conditional GET. A nil body with a nil error means 304 Not Modified.
-// Go's transport asks for gzip and unpacks it, so the 11 MB catalogue travels as about a tenth of that.
-func fetchCatalog(url, etag string) ([]byte, string, error) {
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	req.Header.Set("User-Agent", "pqindex/"+version)
-	if etag != "" {
-		req.Header.Set("If-None-Match", etag)
-	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
-	if err != nil {
-		return nil, "", err
-	}
-	defer resp.Body.Close()
-	noteLatest(resp.Header)
-	if resp.StatusCode == http.StatusNotModified && etag != "" {
-		return nil, etag, nil
-	}
-	if resp.StatusCode != 200 {
-		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	return b, resp.Header.Get("ETag"), err
 }

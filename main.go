@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -22,9 +23,9 @@ Usage:
 
 Scan flags:
   --out DIR            where to write the two files (default: the scanned path)
-  --offline            no network: use the saved catalogue (else the built-in one) and look nothing up
-  --catalog FILE       use a catalogue file
-  --catalog-url URL    fetch the catalogue from URL (default: PQINDEX_CATALOG_URL, else pqindex.dev)
+  --compare            compare the public package list with pqindex.dev without asking
+  --no-compare         don't compare, and don't ask
+  --offline            no network at all: no registry lookups, no compare
   --private PATTERN    treat matching package names as private (repeatable), e.g. '@acme/*'
   --no-source          do not scan package source code
   --resolve            also look up direct dependencies the catalogue doesn't list (see below)
@@ -33,14 +34,17 @@ Scan flags:
   --as ECO:NAME[@VER]  treat the scanned folder as this published package (e.g. npm:jsonwebtoken@9.0.2)
   --json               print the full report as JSON on stdout
 
-The catalogue (which packages use which crypto) is fetched each run and saved; an unchanged
-catalogue is not downloaded again. Nothing about your code is sent.
+Package statuses come from comparing the public package list with pqindex.dev. After the scan it
+asks first (or --compare / --no-compare decide). A compare sends public package names and versions,
+and inventory counts: no code, no paths, no private packages, no repo name. Packages the index
+doesn't know yet are queued to be checked. A public repo's URL goes with it, so the index can scan
+the repo too; a private repo's is never sent.
+Runtimes (Go, Node.js, the JDK, OpenSSL) and their TLS settings are checked locally.
 
 Manifests without a lockfile: their dependency trees are filled in from the public registries
 (PyPI, Maven Central and its mirror, nuget.org, npm, crates.io, Packagist, pub.dev). Only the names
-of packages the public catalogue already lists are sent, and what those packages depend on; a
-dependency the catalogue doesn't know (it may be your company's own) is never sent unless you add
---resolve. Packages marked private (--private, private registries) are never sent.
+of packages the built-in rules list are sent, and what those packages depend on; any other
+dependency (it may be your company's own) is never sent unless you add --resolve. Packages marked private (--private, private registries) are never sent.
 
 Writes pq-report.json (everything, stays on your machine) and
 pq-public.json (public packages only, with no file paths: safe to share).
@@ -79,8 +83,9 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, usage) }
 	out := fs.String("out", "", "")
-	catFile := fs.String("catalog", "", "")
-	catURL := fs.String("catalog-url", "", "")
+	catFile := fs.String("catalog", "", "") // tests: a catalogue file in place of the built-in rules
+	doCompare := fs.Bool("compare", false, "")
+	noCompare := fs.Bool("no-compare", false, "")
 	noSource := fs.Bool("no-source", false, "")
 	resolveTrees := fs.Bool("resolve", false, "")
 	noResolve := fs.Bool("no-resolve", false, "")
@@ -127,11 +132,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	copts := catalogOpts{File: *catFile, URL: *catURL, Offline: *offline}
-	cat, err := loadCatalog(copts, warn)
-	if !*offline && *catFile == "" {
-		defer updateNotice(stderr) // after the scan: a newer release, if the catalogue named one
-	}
+	cat, err := loadCatalog(*catFile)
 	if err != nil {
 		fmt.Fprintln(stderr, "pqindex:", err)
 		return 1
@@ -169,13 +170,45 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "pqindex:", err)
 		return 1
 	}
+	w := stdout
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		enc.Encode(report)
-		printSummary(stderr, report, reportPath, uploadPath)
-		return 0
+		w = stderr
 	}
-	printSummary(stdout, report, reportPath, uploadPath)
+	printSummary(w, report, reportPath, uploadPath)
+	offerCompare(w, stderr, root, report.Upload(), *offline || *noCompare, *doCompare)
 	return 0
+}
+
+// offerCompare compares the public package list with pqindex.dev when the person says yes (or --compare).
+// Without a terminal to ask on, and without --compare, nothing is sent.
+func offerCompare(w, stderr io.Writer, root string, u *UploadFile, never, yes bool) {
+	if never || len(u.Packages) == 0 {
+		return
+	}
+	in := bufio.NewReader(os.Stdin)
+	if !yes {
+		if !interactive() {
+			fmt.Fprintln(w, "\nTo see these packages' status: pqindex scan --compare (sends public package names and versions only).")
+			return
+		}
+		fmt.Fprintln(w)
+		if !ask(in, w, "Compare the public package list with pqindex.dev?") {
+			return
+		}
+		fmt.Fprintln(w, "  Sends package names and versions only. No code, paths or private packages.")
+	}
+	repo := originURL(root)
+	if repo != "" && !publicRepo(repo) {
+		repo = "" // private (or unreachable): never sent
+	}
+	r, err := compare(u, repo)
+	if err != nil {
+		fmt.Fprintln(stderr, "pqindex: could not compare with pqindex.dev:", err)
+		return
+	}
+	printCompare(w, r)
+	updateNotice(stderr)
 }

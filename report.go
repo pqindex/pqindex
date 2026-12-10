@@ -274,8 +274,7 @@ func printSummary(w io.Writer, r *Report, reportPath, uploadPath string) {
 		fmt.Fprintf(w, "  symmetric (notes, not the status): %s\n", strings.Join(parts, ", "))
 	}
 	if r.CatalogBuiltIn && s.Unknown > 0 {
-		fmt.Fprintf(w, "  note: this used the built-in catalogue (%d runtime rules only), so most packages read unknown.\n", r.CatalogPackages)
-		fmt.Fprintln(w, "        Run it online, or with --catalog-url, to check against the full catalogue.")
+		fmt.Fprintf(w, "  %d public packages are checked by comparing them with pqindex.dev (below); runtimes are checked here.\n", s.Public)
 	}
 	fmt.Fprintln(w)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
