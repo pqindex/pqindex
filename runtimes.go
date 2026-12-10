@@ -337,22 +337,21 @@ func (s *Scanner) runtimeRow(plat string, via []string, evidence []Evidence) Rep
 // verdictFor answers, per ecosystem, what this repo's runtime does for TLS key exchange: Go from the go-stdlib row,
 // the others from the runtime row the scan built, or judged now from the declared version.
 func (s *Scanner) verdictFor(report *Report) runtimeVerdict {
-	return func(eco string) (string, string) {
+	return func(eco string) ReportPackage {
 		plat, name := tlsPlatformByEco[eco], ""
 		if eco == "go" {
 			name = "go-stdlib"
 		} else if plat == "" {
-			return "unknown", "no runtime check for " + eco
+			return ReportPackage{Status: "unknown", reason: "no runtime check for " + eco}
 		}
 		for _, p := range report.Packages {
 			if (eco == "go" && p.Ecosystem == "go" && p.Name == name) || (p.Ecosystem == "system" && p.Name == plat) {
-				return p.Status, p.reason
+				return p
 			}
 		}
 		if eco == "go" {
-			return "unknown", "no Go module in this repo"
+			return ReportPackage{Status: "unknown", reason: "no Go module in this repo"}
 		}
-		rp := s.runtimeRow(plat, nil, nil)
-		return rp.Status, rp.reason
+		return s.runtimeRow(plat, nil, nil)
 	}
 }

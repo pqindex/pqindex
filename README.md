@@ -37,6 +37,10 @@ It writes two files:
 After the scan it asks: **Compare the public package list with pqindex.dev?** Answer yes, or pass `--compare`, to see
 each package's status. Without a terminal to ask on, it compares only with `--compare`.
 
+Then it prints a summary laid out like a repo's summary page on pqindex.dev: **are we affected?** (what ships with
+classical public-key crypto, which half, and the next step for each), **what did we verify?**, **what should we do
+now?** and **when will it be complete?**
+
 ## What the statuses mean
 
 Every package has two halves: key exchange and encryption (at risk today from "harvest now, decrypt later"),

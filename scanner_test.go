@@ -896,7 +896,7 @@ func TestSkippedFilesAreCountedAndReported(t *testing.T) {
 		t.Fatalf("want 2 read, 2 past the count limit, 1 not downloaded; got %+v", src)
 	}
 	var out bytes.Buffer
-	printSummary(&out, r, "r.json", "p.json")
+	printReport(&out, r, nil, "test", nil, nil, "r.json", "p.json", false)
 	if !strings.Contains(out.String(), "3 not read") || !strings.Contains(out.String(), "not downloaded for the scan") {
 		t.Fatalf("summary must say what was not read:\n%s", out.String())
 	}

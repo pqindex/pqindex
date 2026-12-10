@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -250,68 +249,6 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 var statusLabel = map[string]string{
 	"vulnerable": "RSA/ECC", "pq-optional": "PQ-AVAIL", "partial": "PARTIAL", "pq-ready": "PQ-READY", "clean": "no PKC", "none-found": "none found", "follows-runtime": "follows runtime", "unknown": "unknown",
-}
-
-// printSummary writes the compact terminal summary.
-func printSummary(w io.Writer, r *Report, reportPath, uploadPath string) {
-	s := r.Summary
-	fmt.Fprintf(w, "pqindex %s · %s · catalogue %s", r.Version, r.Repo.Name, r.CatalogVersion)
-	if r.CatalogSource != "" {
-		fmt.Fprintf(w, " · %s packages, %s", thousands(r.CatalogPackages), r.CatalogSource)
-	}
-	fmt.Fprint(w, "\n\n")
-	fmt.Fprintf(w, "%d packages (%d public, %d private)\n", s.Total, s.Public, s.Private)
-	fmt.Fprintf(w, "  %d RSA/ECC · %d PQ available · %d partial · %d PQ-ready · %d no public-key crypto · %d unknown (not checked)\n",
-		s.Vulnerable, s.PQOptional, s.Partial, s.PQReady, s.Clean, s.Unknown)
-	printCoverage(w, r.Coverage)
-	if len(r.Symmetric) > 0 {
-		var parts []string
-		for _, k := range []string{"AES-128", "3DES", "DES", "RC4"} {
-			if v := r.Symmetric[k]; v != nil {
-				parts = append(parts, fmt.Sprintf("%s in %d places", k, v.Places))
-			}
-		}
-		fmt.Fprintf(w, "  symmetric (notes, not the status): %s\n", strings.Join(parts, ", "))
-	}
-	if r.CatalogBuiltIn && s.Unknown > 0 {
-		fmt.Fprintf(w, "  %d public packages are checked by comparing them with pqindex.dev (below); runtimes are checked here.\n", s.Public)
-	}
-	fmt.Fprintln(w)
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	rows := 0
-	for _, p := range r.Packages {
-		if p.Status == "clean" || p.Status == "none-found" || p.Status == "follows-runtime" || p.Status == "unknown" {
-			continue
-		}
-		if rows == 0 {
-			fmt.Fprintln(tw, "STATUS\tECO\tPACKAGE\tVISIBILITY\tWHY")
-		}
-		rows++
-		pkg := p.Name
-		if p.Version != "" {
-			pkg += "@" + p.Version
-		}
-		if n := len(p.Versions); n > 1 {
-			pkg += fmt.Sprintf(" (+%d other version%s)", n-1, map[bool]string{true: "s"}[n > 2])
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", statusLabel[p.Status], p.Ecosystem, pkg, p.Visibility, p.reason)
-	}
-	tw.Flush()
-	if rows == 0 {
-		fmt.Fprintln(w, "No quantum-vulnerable crypto found in catalogued or scanned packages.")
-	}
-	var unscanned []string
-	for _, p := range r.Packages {
-		if p.Visibility == "private" && p.Status == "unknown" {
-			unscanned = append(unscanned, p.Name+" ("+p.Ecosystem+")")
-		}
-	}
-	if len(unscanned) > 0 {
-		fmt.Fprintf(w, "\n%d private package(s) had no local source to scan: %s\n", len(unscanned), strings.Join(unscanned, ", "))
-	}
-	fmt.Fprintf(w, "\nFull report (stays on this machine): %s\n", reportPath)
-	fmt.Fprintf(w, "Shareable file:                      %s\n", uploadPath)
-	fmt.Fprintln(w, "The shareable file holds public packages only — no private names, paths or evidence.")
 }
 
 func readLines(file string) ([]string, error) {

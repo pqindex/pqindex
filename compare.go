@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -47,6 +46,12 @@ type compareResult struct {
 		PQSince    string `json:"pq_since"`
 		BelowSince bool   `json:"below_since"`
 		URL        string `json:"url"`
+		Direct     bool   `json:"direct"`
+		// What the index knows of it, for the summary's table (answers before 2026-12-10 leave them out).
+		Halves     map[string]string `json:"halves"`
+		PQPath     string            `json:"pq_path"`
+		Algorithms []string          `json:"algorithms"`
+		Usage      []string          `json:"usage"`
 	} `json:"attention"`
 	// Packages whose key exchange follows the runtime: settled here, from the runtime this repo declares.
 	Runtime []struct {
@@ -98,78 +103,9 @@ func compare(u *UploadFile, repoURL string) (*compareResult, error) {
 	return &r, nil
 }
 
-// runtimeVerdict says, for an ecosystem, what the repo's runtime does for TLS key exchange: the status
-// ("vulnerable" for classical, "pq-ready" or "partial" for hybrid, "unknown") and why.
-type runtimeVerdict func(ecosystem string) (status, reason string)
-
-func printCompare(w io.Writer, r *compareResult, verdict runtimeVerdict) {
-	st := r.ByStatus
-	fmt.Fprintf(w, "\nCompared with pqindex.dev: %d public packages, %d in the index\n", r.Total, r.Known)
-	fmt.Fprintf(w, "  %d RSA/ECC · %d PQ available · %d partial · %d PQ-ready · %d follow the runtime · %d none found · %d no public-key crypto\n",
-		st["vulnerable"], st["pq-optional"], st["partial"], st["pq-ready"], st["follows-runtime"], st["none-found"], st["clean"])
-	printRuntime(w, r, verdict)
-	if len(r.Attention) > 0 {
-		fmt.Fprintln(w)
-		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		hasSince := false
-		for _, a := range r.Attention {
-			hasSince = hasSince || a.PQSince != ""
-		}
-		if hasSince {
-			fmt.Fprintln(tw, "STATUS\tECO\tPACKAGE\tPOST-QUANTUM FROM")
-		} else {
-			fmt.Fprintln(tw, "STATUS\tECO\tPACKAGE")
-		}
-		for _, a := range r.Attention {
-			pkg := a.Name
-			if a.Version != "" {
-				pkg += "@" + a.Version
-			}
-			since := a.PQSince
-			if since != "" && a.BelowSince {
-				since += " (upgrade)"
-			}
-			if hasSince {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", statusLabel[a.Status], a.Ecosystem, pkg, since)
-			} else {
-				fmt.Fprintf(tw, "%s\t%s\t%s\n", statusLabel[a.Status], a.Ecosystem, pkg)
-			}
-		}
-		tw.Flush()
-	}
-	if r.Unknown > 0 {
-		fmt.Fprintf(w, "  %d not in the index yet; they are queued to be checked.\n", r.Unknown)
-	}
-	if r.RepoQueued {
-		fmt.Fprintln(w, "  The repo is queued to be scanned for the index.")
-	}
-}
-
-// printRuntime settles the packages that follow the runtime: per ecosystem, the runtime this repo declares decides.
-func printRuntime(w io.Writer, r *compareResult, verdict runtimeVerdict) {
-	if len(r.Runtime) == 0 || verdict == nil {
-		return
-	}
-	count, order := map[string]int{}, []string{}
-	for _, p := range r.Runtime {
-		if count[p.Ecosystem] == 0 {
-			order = append(order, p.Ecosystem)
-		}
-		count[p.Ecosystem]++
-	}
-	fmt.Fprintf(w, "\n%d packages have no public-key crypto of their own but connect over TLS, so their key exchange is your runtime's:\n", len(r.Runtime))
-	for _, eco := range order {
-		status, reason := verdict(eco)
-		mark := "?"
-		switch status {
-		case "vulnerable":
-			mark = "✗ classical:"
-		case "pq-ready", "partial":
-			mark = "✓ hybrid:"
-		}
-		fmt.Fprintf(w, "  %s (%d)  %s %s\n", eco, count[eco], mark, reason)
-	}
-}
+// runtimeVerdict says, for an ecosystem, what the repo's runtime does for TLS key exchange: its runtime row (status
+// "vulnerable" for classical, "pq-ready" or "partial" for hybrid, "unknown"), with the reason. No row: Name is empty.
+type runtimeVerdict func(ecosystem string) ReportPackage
 
 // ask asks a yes/no question on the terminal; anything but y or yes is no.
 func ask(in *bufio.Reader, w io.Writer, q string) bool {

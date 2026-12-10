@@ -177,26 +177,33 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		enc.Encode(report)
 		w = stderr
 	}
-	printSummary(w, report, reportPath, uploadPath)
-	offerCompare(w, stderr, root, report.Upload(), *offline || *noCompare, *doCompare, s.verdictFor(report))
+	p := colorFor(w)
+	printScanned(w, report, p)
+	c, why := offerCompare(w, root, report.Upload(), *offline || *noCompare, *doCompare)
+	printReport(w, report, c, why, s.verdictFor(report), cat, reportPath, uploadPath, p)
+	if c != nil {
+		updateNotice(stderr)
+	}
 	return 0
 }
 
 // offerCompare compares the public package list with pqindex.dev when the person says yes (or --compare).
-// Without a terminal to ask on, and without --compare, nothing is sent.
-func offerCompare(w, stderr io.Writer, root string, u *UploadFile, never, yes bool, verdict runtimeVerdict) {
-	if never || len(u.Packages) == 0 {
-		return
+// Without a terminal to ask on, and without --compare, nothing is sent. No result: why says why.
+func offerCompare(w io.Writer, root string, u *UploadFile, never, yes bool) (*compareResult, string) {
+	switch {
+	case len(u.Packages) == 0:
+		return nil, "there are none"
+	case never:
+		return nil, "--offline or --no-compare"
 	}
 	in := bufio.NewReader(os.Stdin)
 	if !yes {
 		if !interactive() {
-			fmt.Fprintln(w, "\nTo see these packages' status: pqindex scan --compare (sends public package names and versions only).")
-			return
+			return nil, "no terminal to ask on"
 		}
 		fmt.Fprintln(w)
 		if !ask(in, w, "Compare the public package list with pqindex.dev?") {
-			return
+			return nil, "you said no"
 		}
 		fmt.Fprintln(w, "  Sends package names and versions only. No code, paths or private packages.")
 	}
@@ -206,9 +213,7 @@ func offerCompare(w, stderr io.Writer, root string, u *UploadFile, never, yes bo
 	}
 	r, err := compare(u, repo)
 	if err != nil {
-		fmt.Fprintln(stderr, "pqindex: could not compare with pqindex.dev:", err)
-		return
+		return nil, "the compare failed: " + err.Error()
 	}
-	printCompare(w, r, verdict)
-	updateNotice(stderr)
+	return r, ""
 }
