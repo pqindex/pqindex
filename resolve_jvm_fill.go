@@ -72,8 +72,8 @@ func centralPaused() bool {
 
 func pauseCentral() {
 	if d := cacheDir(); d != "" {
-		os.MkdirAll(d, 0o755)
-		os.WriteFile(filepath.Join(d, "central-429"), []byte(time.Now().UTC().Format(time.RFC3339)), 0o644)
+		os.MkdirAll(d, 0o700)
+		os.WriteFile(filepath.Join(d, "central-429"), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
 	}
 }
 
@@ -115,8 +115,8 @@ func mvnGet(group, path string, immutable bool) ([]byte, error) {
 				pauseCentral()
 			}
 		case strings.Contains(msg, "404") && mf != "":
-			os.MkdirAll(filepath.Dir(mf), 0o755)
-			os.WriteFile(mf, nil, 0o644)
+			os.MkdirAll(filepath.Dir(mf), 0o700)
+			os.WriteFile(mf, nil, 0o600)
 		}
 	}
 	return nil, errNotFound

@@ -4,6 +4,8 @@ All notable changes to the pqindex scanner. Versions follow [Semantic Versioning
 
 ## [Unreleased]
 
+- The registry cache (`PQINDEX_CACHE_DIR` or the platform's cache folder) is created readable by you only (0700
+  folders, 0600 files). Caches written by earlier versions keep their permissions.
 - `pqindex scan` takes a repo address as well as a folder: `https://github.com/owner/repo`,
   `github.com/owner/repo` or `git@host:owner/repo`. It clones the latest commit into a temporary folder with your
   own git (so private repos work wherever your git can reach them), scans it, writes the two files to the current

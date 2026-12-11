@@ -1,7 +1,7 @@
 package main
 
 import (
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- CocoaPods/Specs shards pods by the MD5 of the name; not a security use
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -283,7 +283,7 @@ var (
 )
 
 func podShard(name string) string {
-	h := md5.Sum([]byte(name))
+	h := md5.Sum([]byte(name)) // #nosec G401 -- the Specs repo layout, not a hash anyone relies on for integrity
 	x := hex.EncodeToString(h[:])
 	return x[0:1] + "/" + x[1:2] + "/" + x[2:3]
 }

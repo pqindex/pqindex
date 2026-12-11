@@ -85,6 +85,7 @@ func cloneRemote(url string, stderr io.Writer) (string, func(), error) {
 	}
 
 	fmt.Fprintf(stderr, "Cloning %s (latest commit only)…\n", url)
+	// #nosec G204 -- fixed git arguments; the URL follows "--" and file/ext protocols, symlinks and submodules are off.
 	cmd := exec.Command("git",
 		"-c", "core.symlinks=false",
 		"-c", "core.fsmonitor=false",

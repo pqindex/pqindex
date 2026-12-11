@@ -175,7 +175,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	outDir := root
 	if *out != "" {
 		if outDir, err = filepath.Abs(*out); err == nil {
-			err = os.MkdirAll(outDir, 0o755)
+			err = os.MkdirAll(outDir, 0o755) // #nosec G301 -- the --out directory holds the user's reports
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "pqindex:", err)

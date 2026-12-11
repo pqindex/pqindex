@@ -1,0 +1,11 @@
+#!/bin/sh
+# Checks a commit before it lands. Enable once per clone: git config core.hooksPath .githooks
+set -e
+files="$(git diff --cached --name-only --diff-filter=ACM -- '*.go' | grep -v '^testdata/' || true)"
+if [ -n "$files" ]; then
+  unformatted="$(gofmt -l $files)"
+  if [ -n "$unformatted" ]; then echo "not gofmt-formatted (run gofmt -w):"; echo "$unformatted"; exit 1; fi
+  go vet ./...
+fi
+# Secrets in what is about to be committed.
+go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --pre-commit --staged --no-banner --redact .

@@ -242,7 +242,7 @@ func writeJSON(file string, v any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(file, append(b, '\n'), 0o644)
+	return os.WriteFile(file, append(b, '\n'), 0o644) // #nosec G306 -- the report is the user's output, meant to be read and shared
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

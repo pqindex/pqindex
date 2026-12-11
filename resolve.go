@@ -90,9 +90,10 @@ func fetchCached(url string, immutable bool, header ...string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: larger than %d MB", url, registryMaxBytes>>20)
 	}
 	if file != "" {
-		os.MkdirAll(filepath.Dir(file), 0o755)
+		// The cache is this user's own: nobody else on the machine needs to read or plant entries in it.
+		os.MkdirAll(filepath.Dir(file), 0o700)
 		tmp := file + ".tmp"
-		if os.WriteFile(tmp, b, 0o644) == nil {
+		if os.WriteFile(tmp, b, 0o600) == nil {
 			os.Rename(tmp, file)
 		}
 	}

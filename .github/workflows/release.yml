@@ -9,10 +9,18 @@ on:
 permissions:
   contents: read
 
+# One release at a time: a second tag waits rather than racing the first for the Homebrew tap.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # HOMEBREW_TAP_TOKEN lives on this environment (Settings > Environments > release), not on the repository, so only a
+    # tag build can read it; required reviewers there make a release wait for an approval.
+    environment: release
     permissions:
       contents: write # the GitHub release
       id-token: write # build provenance

@@ -104,6 +104,8 @@ go test ./...
 ./build.sh            # binaries for macOS, Linux and Windows into dist/, with SHA256SUMS
 ```
 
+Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). The index at pqindex.dev is a separate service.
