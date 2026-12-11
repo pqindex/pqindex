@@ -235,3 +235,86 @@ func TestOnlyChecksLeaveItUnconfirmed(t *testing.T) {
 		t.Errorf("the curve list should be cited with its rule: %+v", p.Settings)
 	}
 }
+
+// A tlsmlkem key beats default= wherever each is set, as cmd/go merges them.
+func TestKeyBeatsDefaultAcrossLevels(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"module key, program default", map[string]string{"go.mod": "module x\ngo 1.25\ngodebug tlsmlkem=1\n", "main.go": "//go:debug default=go1.21\npackage main\n"}, "partial"},
+		{"module key off, program default new", map[string]string{"go.mod": "module x\ngo 1.25\ngodebug tlsmlkem=0\n", "main.go": "//go:debug default=go1.25\npackage main\n"}, "vulnerable"},
+		{"program default over module default", map[string]string{"go.mod": "module x\ngo 1.25\ngodebug default=go1.21\n", "main.go": "//go:debug default=go1.25\npackage main\n"}, "partial"},
+		{"program key over module key", map[string]string{"go.mod": "module x\ngo 1.25\ngodebug tlsmlkem=1\n", "main.go": "//go:debug tlsmlkem=0\npackage main\n"}, "vulnerable"},
+	}
+	for _, c := range cases {
+		if p := goStd(t, c.files); p.Status != c.want {
+			t.Errorf("%s: got %s want %s (%s)", c.name, p.Status, c.want, p.Reason)
+		}
+	}
+}
+
+// Files the toolchain never builds, and directives it never reads, set nothing.
+func TestDirectivesTheToolchainSkips(t *testing.T) {
+	ignored := goStd(t, map[string]string{"go.mod": "module x\ngo 1.25\n", "main.go": mainGo,
+		"gen.go": "//go:build ignore\n\n//go:debug tlsmlkem=0\npackage main\n"})
+	if ignored.Status != "partial" {
+		t.Errorf("a //go:build ignore file was read: %s %+v", ignored.Status, ignored.Settings)
+	}
+	glued := goStd(t, map[string]string{"go.mod": "module x\ngo 1.25\n", "main.go": "//go:debugtlsmlkem=0\npackage main\n"})
+	if glued.Status != "partial" {
+		t.Errorf("//go:debug without a space was read: %s", glued.Status)
+	}
+}
+
+// Two //go:debug values under different build constraints are two builds: one off is enough.
+func TestConflictingDirectivesAreSeparateBuilds(t *testing.T) {
+	p := goStd(t, map[string]string{"go.mod": "module x\ngo 1.25\n",
+		"main_linux.go":   "//go:build linux\n\n//go:debug tlsmlkem=0\npackage main\n\nfunc main() {}\n",
+		"main_windows.go": "//go:build windows\n\n//go:debug tlsmlkem=1\npackage main\n\nfunc main() {}\n"})
+	if p.Status != "vulnerable" || !hasSetting(p, "off", "main_linux.go") {
+		t.Errorf("the linux build turns it off: %s %+v", p.Status, p.Settings)
+	}
+}
+
+// GODEBUG written by the program and suites from tls.InsecureCipherSuites() are for a person to check.
+func TestRuntimeGodebugAndInsecureSuitesAreChecked(t *testing.T) {
+	cases := []struct {
+		name, src string
+		check     bool
+	}{
+		{"setenv tls literal", `os.Setenv("GODEBUG", "tlsmlkem=0")`, true},
+		{"setenv variable", `os.Setenv("GODEBUG", cfg.Godebug)`, true},
+		{"setenv other literal", `os.Setenv("GODEBUG", "http2client=0")`, false},
+		{"setenv in a comment", `// os.Setenv("GODEBUG", v)`, false},
+		{"insecure suites", `_ = tls.InsecureCipherSuites()`, true},
+		{"insecure suites in a string", `_ = "tls.InsecureCipherSuites()"`, false},
+	}
+	for _, c := range cases {
+		p := goStd(t, map[string]string{"go.mod": "module x\ngo 1.25\n",
+			"main.go": "package main\n\nimport (\n\t\"crypto/tls\"\n\t\"os\"\n)\n\nfunc main() {\n\t" + c.src + "\n}\n"})
+		if got := hasSetting(p, "check", "main.go"); got != c.check {
+			t.Errorf("%s: check=%v want %v %+v", c.name, got, c.check, p.Settings)
+		}
+		if c.check && p.Confirm != "unconfirmed" {
+			t.Errorf("%s: a setting to check leaves it unconfirmed, got %q", c.name, p.Confirm)
+		}
+	}
+}
+
+// GODEBUG is read from every file a program's environment is commonly set in, and a large file is still read.
+func TestGodebugInMoreEnvironmentFiles(t *testing.T) {
+	for _, f := range []string{"Makefile", "deploy/app.service", "Procfile", ".envrc", "infra/main.tf",
+		"chart/templates/deploy.tpl", "config/app.toml", "config/app.json", "Containerfile"} {
+		p := goStd(t, map[string]string{"go.mod": "module x\ngo 1.25\n", "main.go": mainGo, f: "GODEBUG=tlsmlkem=0\n"})
+		if p.Status != "vulnerable" || !hasSetting(p, "off", f) {
+			t.Errorf("%s: %s %+v", f, p.Status, p.Settings)
+		}
+	}
+	big := strings.Repeat(`{"name": "pkg", "version": "1.0.0", "resolved": "https://registry.npmjs.org/pkg"},`+"\n", 40000)
+	p := goStd(t, map[string]string{"go.mod": "module x\ngo 1.25\n", "main.go": mainGo, "package-lock.json": big})
+	if p.Confirm != "" {
+		t.Errorf("a large lockfile should be read, not left unread: %q %s", p.Confirm, p.Reason)
+	}
+}

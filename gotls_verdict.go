@@ -40,6 +40,56 @@ func goDefaults(m goModuleInfo) goBuild {
 	return b
 }
 
+// programBuilds resolves tlsmlkem for one program under module (or workspace) g as cmd/go merges GODEBUG: the godebug
+// lines, then the program's //go:debug lines for the same key; a tlsmlkem= key from either beats a default= from
+// either, and default= beats the go line. Conflicting //go:debug values for a key give one build each.
+func programBuilds(g goModuleInfo, debugs []goDebugHit, dir string) []goBuild {
+	values := func(key string) []*goDebugHit {
+		var out []*goDebugHit
+		seen := map[string]bool{}
+		for i := range debugs {
+			if d := &debugs[i]; d.dir == dir && d.key == key && !seen[d.value] {
+				seen[d.value] = true
+				out = append(out, d)
+			}
+		}
+		if out == nil {
+			out = []*goDebugHit{nil}
+		}
+		return out
+	}
+	module := func(key string) (goSetting, bool) {
+		var found goSetting
+		ok := false
+		for _, d := range g.gm.Godebug {
+			if d.Key == key {
+				found, ok = d, true
+			}
+		}
+		return found, ok
+	}
+	var out []goBuild
+	for _, key := range values("tlsmlkem") {
+		for _, def := range values("default") {
+			b := goDefaults(goModuleInfo{dir: g.dir, rel: g.rel, gm: &goMod{Go: g.gm.Go, GoLine: g.gm.GoLine}}) // the go line
+			if d, ok := module("default"); ok {
+				b = goBuild{on: goAtLeast124(d.Value), why: TLSSetting{File: g.rel, Line: d.Line, What: "godebug default=" + d.Value}}
+			}
+			if def != nil {
+				b = goBuild{on: goAtLeast124(def.value), why: def.at}
+			}
+			if d, ok := module("tlsmlkem"); ok {
+				b = goBuild{on: d.Value == "1", why: TLSSetting{File: g.rel, Line: d.Line, What: "godebug tlsmlkem=" + d.Value}}
+			}
+			if key != nil {
+				b = goBuild{on: key.value == "1", why: key.at}
+			}
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 func within(dir, parent string) bool {
 	return dir == parent || strings.HasPrefix(dir, parent+string(filepath.Separator))
 }
@@ -130,24 +180,21 @@ func (s *Scanner) finishGoTLS() {
 		if v.manifest == "" {
 			v.manifest = m.rel
 		}
-		builds := []goBuild{goDefaults(m)}
+		configs := []goModuleInfo{m}
 		if w, ok := workspaceOf(works, m); ok {
-			builds = append(builds, goDefaults(w)) // a workspace build uses go.work's go line and godebug instead
+			configs = append(configs, w) // a workspace build uses go.work's go line and godebug instead
 		}
-		base := append([]goBuild{}, builds...) // before the program's own and the environment's overrides
-		for i := range builds {
-			for _, key := range []string{"default", "tlsmlkem"} {
-				for _, d := range t.debugs {
-					if d.dir != dir || d.key != key {
-						continue
-					}
-					on := d.value == "1"
-					if key == "default" {
-						on = goAtLeast124(d.value)
-					}
-					builds[i] = goBuild{on: on, why: d.at}
-				}
+		// Each module or workspace build, under each set of the program's //go:debug values (two values for one key
+		// only compile under different build constraints, so each is its own build).
+		var builds []goBuild
+		var base []goModuleInfo // each build's module or workspace, before the program's and the environment's overrides
+		for _, g := range configs {
+			for _, b := range programBuilds(g, t.debugs, dir) {
+				base = append(base, g)
+				builds = append(builds, b)
 			}
+		}
+		for i := range builds {
 			if len(t.envOff) > 0 {
 				builds[i] = goBuild{on: false, why: t.envOff[0]}
 			} else if len(t.envOn) > 0 && len(progDirs) == 1 {
@@ -160,7 +207,7 @@ func (s *Scanner) finishGoTLS() {
 			}
 			// A setting that turns it off can hide an old go line under it: removing the setting alone would not
 			// help, so the line is cited too.
-			if under := base[i]; !under.on && under.why != b.why {
+			if under := goDefaults(base[i]); !under.on && under.why != b.why {
 				under.why.Kind = "off"
 				if under.why.Match == "" {
 					under.why.Match = under.why.What

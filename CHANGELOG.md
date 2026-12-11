@@ -4,6 +4,16 @@ All notable changes to the pqindex scanner. Versions follow [Semantic Versioning
 
 ## [Unreleased]
 
+- Go TLS: a `tlsmlkem=` setting now beats a `default=` wherever each is set, as Go merges them. A module's
+  `godebug tlsmlkem=1` with a main package's `//go:debug default=go1.21` was reported as classical; it keeps ML-KEM.
+- Go TLS: a file under `//go:build ignore` is no longer read (the toolchain never builds it), `//go:debug` needs a
+  space after it as Go requires, and two `//go:debug` values in files built under different constraints are judged as
+  separate builds instead of the last one winning.
+- Go TLS: GODEBUG written by the program with `os.Setenv` (a value the scan can't read, or one naming a TLS setting)
+  and cipher suites taken from `tls.InsecureCipherSuites()` are listed to check by hand.
+- Go TLS: GODEBUG is also read from Makefiles, Procfiles, `.envrc`, systemd units, Terraform, JSON, TOML,
+  Containerfiles, zsh scripts and Go/Helm templates. Those files are read a line at a time, so a large one is read
+  instead of being reported as unread.
 - The registry cache (`PQINDEX_CACHE_DIR` or the platform's cache folder) is created readable by you only (0700
   folders, 0600 files). Caches written by earlier versions keep their permissions.
 - `pqindex scan` takes a repo address as well as a folder: `https://github.com/owner/repo`,

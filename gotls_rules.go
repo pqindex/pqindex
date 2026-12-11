@@ -22,6 +22,7 @@ var (
 	ruleUntied      = goTLSRule{"cc4608ef6c", "low", "https://go.dev/ref/mod#go-mod-file-godebug"}
 	ruleCurvesCheck = goTLSRule{"167d98676c", "low", "https://pkg.go.dev/crypto/tls#Config"}
 	ruleUnverified  = goTLSRule{"7b9dbb4cdf", "low", "https://go.dev/doc/godebug"}
+	ruleSetenv      = goTLSRule{"4e1b9a6d27", "low", "https://pkg.go.dev/os#Setenv"}
 )
 
 // ruleFor names the rule a cited setting falls under, from what it is.
@@ -40,8 +41,10 @@ func ruleFor(x TLSSetting) goTLSRule {
 		return ruleRSAKex
 	}
 	switch {
-	case strings.HasPrefix(w, "RSA cipher suite names"):
+	case strings.HasPrefix(w, "RSA cipher suite"):
 		return ruleRSANames
+	case strings.HasPrefix(w, "GODEBUG set by the program"):
+		return ruleSetenv
 	case strings.HasPrefix(w, "CurvePreferences"):
 		return ruleCurvesCheck
 	case strings.HasPrefix(w, "go line above"):

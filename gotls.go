@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"os"
 	"path/filepath"
@@ -13,13 +14,15 @@ import (
 //
 //   - GODEBUG defaults come from the go line of the module that builds the program (its main package), never from the
 //     toolchain line, and never from a library's go line: a program importing a library sets its own defaults.
-//   - Later sources override earlier ones: go line, godebug default=, godebug tlsmlkem= (go.mod, or go.work for a
-//     workspace build), then //go:debug in the program's main package, then GODEBUG in the environment.
+//   - As cmd/go merges them: godebug lines (go.mod, or go.work for a workspace build), then //go:debug in the program's
+//     main package for the same key; a tlsmlkem= key from either beats a default= from either, and default= beats the
+//     go line. GODEBUG in the environment comes last. A file under //go:build ignore is never built, so it is not read.
 //   - A CurvePreferences list without an ML-KEM group keeps key exchange classical on every Go version.
 //   - TLS 1.2 RSA key exchange (TLS_RSA_WITH_* in a tls.Config, tlsrsakex=1) is reported but does not decide the
 //     status: TLS 1.3 peers still get ML-KEM.
-//   - What can't be judged from the repo (a curve list from a variable, RSA suite names as text, a GODEBUG re-enable
-//     that can't be tied to one program) is a "check" setting: a person has to look.
+//   - What can't be judged from the repo (a curve list from a variable, RSA suite names as text or from
+//     tls.InsecureCipherSuites(), GODEBUG written by the program with os.Setenv, a GODEBUG re-enable that can't be
+//     tied to one program) is a "check" setting: a person has to look.
 //
 // Comments and string literals are blanked before code is read (stripGo), so an example in a comment is not a setting.
 
@@ -142,7 +145,22 @@ var (
 	goCipherSuites  = regexp.MustCompile(`\bCipherSuites[ \t]*(?::|=)[ \t]*\[\]uint16[ \t]*\{([^}]*)\}`)
 	goEnvMLKEM      = regexp.MustCompile(`\btlsmlkem[ \t]*=[ \t]*([01])\b`)
 	goEnvRSAKex     = regexp.MustCompile(`\btlsrsakex[ \t]*=[ \t]*1\b`)
+	goInsecureCS    = regexp.MustCompile(`\btls\.InsecureCipherSuites[ \t]*\(`)
+	// os.Setenv("GODEBUG", v) with v a value the scan can't read, or a literal naming a TLS setting. Read on code with
+	// comments blanked but strings kept.
+	goSetenvGodebug = regexp.MustCompile(`\b(?:os|syscall)\.Setenv[ \t]*\([ \t]*"GODEBUG"[ \t]*,[ \t]*([^\n]*)`)
+	goSetenvLiteral = regexp.MustCompile(`^"[^"\n]*"[ \t]*\)`)
+	goSetenvTLS     = regexp.MustCompile(`\btls(?:mlkem|rsakex)\b`)
 )
+
+// goDirective is the text of a //go:<name> line comment as the toolchain reads it: the marker, then a space or tab.
+func goDirective(line, name string) (string, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(line), "//go:"+name)
+	if !ok || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
+		return "", false
+	}
+	return strings.TrimSpace(rest), true
+}
 
 func lineAt(b []byte, off int) int { return bytes.Count(b[:off], []byte("\n")) + 1 }
 
@@ -165,11 +183,16 @@ func (s *Scanner) goTLSFile(abs, rel string, b []byte) {
 	debug := bytes.Contains(low, []byte("go:debug"))
 	curves := bytes.Contains(low, []byte("curvepreferences"))
 	rsa := bytes.Contains(low, []byte("tls_rsa_with_"))
-	if !bytes.Contains(low, []byte("package main")) && !curves && !rsa {
+	insecure := bytes.Contains(low, []byte("insecureciphersuites"))
+	setenv := bytes.Contains(low, []byte("setenv")) && bytes.Contains(low, []byte("godebug"))
+	if !bytes.Contains(low, []byte("package main")) && !curves && !rsa && !insecure && !setenv {
 		return
 	}
 	withLine := stripGo(b, true)
 	pkg := goPackageClause.FindSubmatchIndex(withLine)
+	if pkg != nil && goBuildIgnored(string(withLine[:pkg[0]])) {
+		return // //go:build ignore: the toolchain never builds this file
+	}
 	if pkg != nil && string(withLine[pkg[2]:pkg[3]]) == "main" {
 		dir := filepath.Dir(abs)
 		if _, ok := t.mains[dir]; !ok {
@@ -178,7 +201,7 @@ func (s *Scanner) goTLSFile(abs, rel string, b []byte) {
 		// Go reads //go:debug only before the package clause, and only in a main package.
 		if debug {
 			for i, l := range strings.Split(string(withLine[:pkg[0]]), "\n") {
-				rest, ok := strings.CutPrefix(strings.TrimSpace(l), "//go:debug")
+				rest, ok := goDirective(l, "debug")
 				if !ok {
 					continue
 				}
@@ -191,7 +214,10 @@ func (s *Scanner) goTLSFile(abs, rel string, b []byte) {
 			}
 		}
 	}
-	if !curves && !rsa {
+	if setenv {
+		s.goTLSSetenv(rel, b)
+	}
+	if !curves && !rsa && !insecure {
 		return
 	}
 	code := stripGo(b, false)
@@ -249,6 +275,14 @@ func (s *Scanner) goTLSFile(abs, rel string, b []byte) {
 				span(m[0], m[1])
 			}
 		}
+	}
+	if insecure {
+		// tls.InsecureCipherSuites() returns the TLS 1.2 RSA key-exchange suites among others.
+		for _, m := range goInsecureCS.FindAllIndex(code, -1) {
+			add(m[0], "check", "RSA cipher suites taken from tls.InsecureCipherSuites(); check whether they reach a TLS configuration")
+		}
+	}
+	if rsa {
 		// Names elsewhere (a constant, a lookup table, a flag value): strings count here, comment lines don't.
 		for i, l := range strings.Split(string(b), "\n") {
 			if strings.Contains(l, "TLS_RSA_WITH_") && !cited[i+1] && !commentLine(strings.TrimSpace(l)) {
@@ -260,18 +294,24 @@ func (s *Scanner) goTLSFile(abs, rel string, b []byte) {
 }
 
 // goTLSEnvFile reads GODEBUG settings in a Dockerfile, manifest, script or .env file.
+// The file is read a line at a time, so a large one (a lockfile, a generated manifest) is still read; only a line too
+// long to hold leaves it unread.
 func (s *Scanner) goTLSEnvFile(abs string) {
-	b, err := os.ReadFile(abs)
 	rel := s.rel(abs)
 	t := &s.goTLS
-	if err != nil || len(b) > configMaxBytes {
+	f, err := os.Open(abs)
+	if err != nil {
 		t.unread = append(t.unread, rel)
 		return
 	}
-	if !bytes.Contains(b, []byte("tls")) {
-		return
-	}
-	for i, l := range strings.Split(string(b), "\n") {
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), configMaxBytes)
+	for i := 0; sc.Scan(); i++ {
+		l := sc.Text()
+		if !strings.Contains(l, "tls") {
+			continue
+		}
 		trim := strings.TrimSpace(l)
 		if strings.HasPrefix(trim, "#") || strings.HasPrefix(trim, "//") {
 			continue
@@ -291,14 +331,87 @@ func (s *Scanner) goTLSEnvFile(abs string) {
 			t.envRSA = append(t.envRSA, at)
 		}
 	}
+	if sc.Err() != nil {
+		t.unread = append(t.unread, rel)
+	}
 }
 
-// goEnvFile: files where GODEBUG can be set for a running program.
+// goTLSSetenv lists GODEBUG written by the program itself: what it holds at a handshake can't be read from the repo.
+func (s *Scanner) goTLSSetenv(rel string, b []byte) {
+	code := stripGoComments(b)
+	for _, m := range goSetenvGodebug.FindAllSubmatchIndex(code, -1) {
+		v := code[m[2]:m[3]]
+		if goSetenvLiteral.Match(v) && !goSetenvTLS.Match(v) {
+			continue // a literal value that names no TLS setting
+		}
+		n := lineAt(code, m[0])
+		s.goTLS.code = append(s.goTLS.code, TLSSetting{File: rel, Line: n, Kind: "check",
+			What: "GODEBUG set by the program with os.Setenv; check the value it holds when TLS connections are made", Match: lineText(b, n)})
+	}
+}
+
+// goBuildIgnored reports whether the lines before a package clause hold //go:build ignore.
+func goBuildIgnored(header string) bool {
+	for _, l := range strings.Split(header, "\n") {
+		if c, ok := goDirective(l, "build"); ok && c == "ignore" {
+			return true
+		}
+	}
+	return false
+}
+
+// stripGoComments blanks Go comments and keeps string, rune and raw-string literals as written, keeping every newline.
+func stripGoComments(src []byte) []byte {
+	out := append([]byte{}, src...)
+	for i := 0; i < len(src); {
+		c, next := src[i], byte(0)
+		if i+1 < len(src) {
+			next = src[i+1]
+		}
+		switch {
+		case c == '/' && next == '/':
+			for ; i < len(src) && src[i] != '\n'; i++ {
+				out[i] = ' '
+			}
+		case c == '/' && next == '*':
+			for end := i + 2; i < len(src); i++ {
+				if i >= end && src[i-1] == '*' && src[i] == '/' {
+					out[i] = ' '
+					i++
+					break
+				}
+				if src[i] != '\n' {
+					out[i] = ' '
+				}
+			}
+		case c == '"' || c == '\'':
+			for i++; i < len(src) && src[i] != c && src[i] != '\n'; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+			i++
+		case c == '`':
+			for i++; i < len(src) && src[i] != '`'; i++ {
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return out
+}
+
+// goEnvFile: files where GODEBUG can be set for a running program: container files, make and process files, shell
+// scripts, environment files, and deployment manifests and templates (YAML, JSON, TOML, Terraform, systemd units).
 func goEnvFile(name string) bool {
 	n := strings.ToLower(name)
-	ext := filepath.Ext(n)
-	return isDockerfile(name) || ext == ".yaml" || ext == ".yml" || ext == ".sh" || ext == ".bash" || ext == ".env" ||
-		n == ".env" || strings.HasPrefix(n, ".env.")
+	switch filepath.Ext(n) {
+	case ".yaml", ".yml", ".json", ".toml", ".tf", ".service", ".sh", ".bash", ".zsh", ".env", ".mk", ".tpl", ".gotmpl":
+		return true
+	}
+	return isDockerfile(name) || strings.HasPrefix(name, "Dockerfile") || strings.HasPrefix(name, "Containerfile") ||
+		n == "makefile" || n == "gnumakefile" || n == "procfile" || n == ".envrc" || n == ".env" || strings.HasPrefix(n, ".env.")
 }
 
 // hiddenPath: under a hidden folder (.github, .devcontainer, …): CI and editor settings, not what ships.
