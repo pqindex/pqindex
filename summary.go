@@ -39,12 +39,13 @@ func colorFor(w io.Writer) paint {
 	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
-// width is the terminal width to wrap to: $COLUMNS when the shell exports it, else 100.
+// width is the terminal width to wrap to: $COLUMNS when the shell exports it, else 100. One column short of it:
+// a line that fills the last column makes many terminals wrap early and print a blank line after it.
 func width() int {
 	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= 60 {
-		return min(n, 140)
+		return min(n, 140) - 1
 	}
-	return 100
+	return 99
 }
 
 func (p paint) status(st string) string {

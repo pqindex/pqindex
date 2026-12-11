@@ -115,7 +115,11 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		target = positional[0]
 	}
 	if len(positional) > 1 {
-		fmt.Fprintln(stderr, "pqindex scan takes one path")
+		fmt.Fprintf(stderr, "pqindex scan takes one folder or repo address, got %d: %s\n", len(positional), strings.Join(positional, " "))
+		return 2
+	}
+	if target == "-" {
+		fmt.Fprintln(stderr, "pqindex scan takes a folder or repo address, not \"-\"")
 		return 2
 	}
 	remote, isRemote := remoteTarget(target)
