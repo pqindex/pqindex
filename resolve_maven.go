@@ -56,10 +56,6 @@ var (
 	mvnProp  = regexp.MustCompile(`\$\{([^}]+)\}`)
 )
 
-func mvnURL(g, a, v string) string {
-	return mavenBase + strings.ReplaceAll(g, ".", "/") + "/" + a + "/" + v + "/" + a + "-" + v + ".pom"
-}
-
 // mvnEffectivePom builds the parts of an artifact's effective POM the resolver needs. nil: not found or unreadable.
 func mvnEffectivePom(g, a, v string, depth int) *mvnEffective {
 	key := g + ":" + a + ":" + v

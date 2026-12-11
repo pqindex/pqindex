@@ -66,7 +66,8 @@ func (p paint) status(st string) string {
 func (p paint) halves(h map[string]string) (plain, coloured string) {
 	var pl, co []string
 	for _, k := range []string{"kex", "sig"} {
-		icon, paintIt := "", p.dim
+		var icon string
+		var paintIt func(string) string
 		switch h[k] {
 		case "classical":
 			icon, paintIt = "✗", p.red

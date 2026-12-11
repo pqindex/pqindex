@@ -4,7 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # let a new release age a week first, so a compromised one is usually caught before it is proposed
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # let a new release age a week first, so a compromised one is usually caught before it is proposed
