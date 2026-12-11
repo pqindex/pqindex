@@ -2,6 +2,14 @@
 
 All notable changes to the pqindex scanner. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- `pqindex scan` takes a repo address as well as a folder: `https://github.com/owner/repo`,
+  `github.com/owner/repo` or `git@host:owner/repo`. It clones the latest commit into a temporary folder with your
+  own git (so private repos work wherever your git can reach them), scans it, writes the two files to the current
+  folder (or `--out`) and deletes the clone. Submodules, symlinks and Git LFS files are not fetched. A private
+  repo's address is still never sent to pqindex.dev.
+
 ## [0.1.0] - 2026-12-10
 
 The first public release.

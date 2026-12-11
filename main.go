@@ -18,11 +18,13 @@ const usage = `pqindex — find dependencies that rely on quantum-vulnerable cry
 
 Usage:
   pqindex scan [path] [flags]   scan a repository (default ".")
+  pqindex scan URL [flags]      clone a repo (latest commit only) to a temporary folder, scan it, delete it;
+                                e.g. https://github.com/owner/repo, github.com/owner/repo, git@host:owner/repo
   pqindex version               print the version
   pqindex help                  show this help
 
 Scan flags:
-  --out DIR            where to write the two files (default: the scanned path)
+  --out DIR            where to write the two files (default: the scanned path; for a URL, this folder)
   --compare            compare the public package list with pqindex.dev without asking
   --no-compare         don't compare, and don't ask
   --offline            no network at all: no registry lookups, no compare
@@ -116,6 +118,19 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "pqindex scan takes one path")
 		return 2
 	}
+	remote, isRemote := remoteTarget(target)
+	if isRemote {
+		dir, cleanup, err := cloneRemote(remote, stderr)
+		if err != nil {
+			fmt.Fprintln(stderr, "pqindex:", err)
+			return 1
+		}
+		defer cleanup()
+		target = dir
+		if *out == "" {
+			*out = "." // the clone is deleted after the scan: write the two files here instead
+		}
+	}
 	root, err := filepath.Abs(target)
 	if err == nil && !isDir(root) {
 		err = fmt.Errorf("%s is not a directory", target)
@@ -145,6 +160,9 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	s.As = *as
 	s.Warn = warn
 	report := s.Run()
+	if isRemote {
+		report.Repo.Path = remote
+	}
 	report.CatalogSource, report.CatalogPackages, report.CatalogBuiltIn = cat.Source, len(cat.Packages), cat.BuiltIn
 	if warned > 3 && !*verbose {
 		fmt.Fprintf(stderr, "warning: %d more unreadable manifests skipped (--verbose lists them)\n", warned-3)

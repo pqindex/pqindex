@@ -35,10 +35,14 @@ pqindex never updates itself. When a newer release is out, a scan that compares 
 ```sh
 pqindex scan                 # the repository in this folder
 pqindex scan path/to/repo
+pqindex scan github.com/owner/repo   # clone the latest commit to a temp folder, scan, delete it
 pqindex scan --compare       # compare without being asked
 pqindex scan --offline       # no network at all
 pqindex help                 # every flag
 ```
+
+A repo address is cloned (latest commit only) into a temporary folder with your own git, scanned, and deleted;
+the two files go to the current folder. Private repos work wherever your git can reach them.
 
 It writes two files:
 
