@@ -4,6 +4,8 @@ All notable changes to the pqindex scanner. Versions follow [Semantic Versioning
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 - Go TLS: a `tlsmlkem=` setting now beats a `default=` wherever each is set, as Go merges them. A module's
   `godebug tlsmlkem=1` with a main package's `//go:debug default=go1.21` was reported as classical; it keeps ML-KEM.
 - Go TLS: a file under `//go:build ignore` is no longer read (the toolchain never builds it), `//go:debug` needs a
